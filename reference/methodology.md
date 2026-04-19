@@ -82,7 +82,7 @@ This environment provides native MCP tools for search, extraction, crawling, and
 
 2. **News / fresh content — `mcp__brave-search__brave_news_search`** (keep to ≤1 per parallel batch)
    - Use only for the "recent developments" query-decomposition angle when semantic Exa isn't news-focused enough.
-   - Parameters: `query`, optional `freshness` (`pd` = past 24h, `pw` = past week, `pm` = past month, `py` = past year), optional `count` (1–20, integer).
+   - Parameters: `query`, optional `freshness` (`pd` = past 24h, `pw` = past week, `pm` = past month, `py` = past year), optional `count` (1–20, **must be integer — string values raise InputValidationError**).
    - **RATE LIMIT (free plan): 1 req/sec, 2000 req/month.** See "Brave rate-limit discipline" below.
    - Lower-friction news alternative: `mcp__tavily__tavily_search` with `topic="news"` and `time_range="week"` or `"month"`.
 
