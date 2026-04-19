@@ -1,5 +1,7 @@
 # WeasyPrint PDF Generation Guidelines
 
+> **DISABLED in this local Windows install.** Do NOT follow this document as part of Phase 8. PDF generation is turned off; the report output stops at Markdown + HTML. This file is retained for reference in case the user opts in to PDF later.
+
 ## Overview
 
 WeasyPrint converts HTML/CSS to PDF. These guidelines ensure professional output without awkward page breaks, orphaned content, or layout issues.

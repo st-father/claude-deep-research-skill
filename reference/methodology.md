@@ -69,29 +69,62 @@ Use the returned year for all date-filtered queries and recency checks. Do NOT a
 
 **Step 1: Launch ALL searches concurrently (single message)**
 
-**CRITICAL: Use correct tool and parameters to avoid errors**
+**CRITICAL: Use correct tool and parameters to avoid errors. Do NOT use `search-cli` or `search` Bash command — those are not installed in this environment. Use the MCP tools listed below directly.**
 
-**Primary: search-cli (multi-provider, always use first)**
-- Unified CLI aggregating Brave, Serper, Exa, Jina, and Firecrawl
-- Auto-detects best provider per query type (academic, news, general, people)
-- JSON output for structured processing: `search "query" --json`
-- Modes: general, news, academic, scholar, patents, people, images, extract, scrape
-- Example: `search "quantum computing 2025" -m academic --json -c 15`
-- For page content extraction: `search "URL" -m extract --json`
-- For scraping: `search "URL" -m scrape --json`
-- Run via Bash tool: `search "query" --json -c 10`
+This environment provides native MCP tools for search, extraction, crawling, and library docs. Claude Code can invoke them in parallel within a single message — that is how parallelism is achieved here (not via a CLI aggregator).
 
-**Fallback: WebSearch (if search-cli fails or is unavailable)**
-- Built-in Claude web search, no setup required
-- Parameters: `query` (required), optional `allowed_domains`, `blocked_domains`
-- Use when: search-cli returns errors, rate-limited, or for domain-restricted queries
+**Tool routing (ordered by preference):**
 
-**Optional: Exa MCP (if configured, for semantic/neural search)**
-- Tool name: `mcp__Exa__exa_search`
-- Use for semantic exploration alongside search-cli keyword results
+1. **Primary — `mcp__exa__web_search_exa`** (semantic/research/code/general)
+   - Use for: core topic, technical details, alternatives, academic, industry, limitations — essentially the bulk of the 5–10 query-decomposition angles.
+   - Parameters: `query` (required), `numResults` (8–15 typical), optional `category` (one of `company`, `research_paper`, `news`, `linkedin_profile`, `github`, `tweet`, `pdf`, `personal_site`, `financial_report`).
+   - Safe to invoke 5–8 in parallel in one message.
 
+2. **News / fresh content — `mcp__brave-search__brave_news_search`** (keep to ≤1 per parallel batch)
+   - Use only for the "recent developments" query-decomposition angle when semantic Exa isn't news-focused enough.
+   - Parameters: `query`, optional `freshness` (`pd` = past 24h, `pw` = past week, `pm` = past month, `py` = past year), optional `count` (1–20, integer).
+   - **RATE LIMIT (free plan): 1 req/sec, 2000 req/month.** See "Brave rate-limit discipline" below.
+   - Lower-friction news alternative: `mcp__tavily__tavily_search` with `topic="news"` and `time_range="week"` or `"month"`.
 
-**NEVER mix parameter styles** - this causes "Invalid tool parameters" errors.
+3. **Fallback on Exa 429 / empty results — `mcp__tavily__tavily_search` or `mcp__tavily__tavily_research`**
+   - `tavily_search` for general; `tavily_research` for deep multi-step research on a single topic.
+   - Use when Exa returns rate-limit errors or clearly irrelevant results after one retry.
+
+4. **Single-URL content extraction — `WebFetch`** (primary), falling back to `mcp__apify__apify--rag-web-browser` on 403/429/empty.
+   - WebFetch converts HTML→markdown. It does NOT parse PDF well (see "Handling PDF sources in results" below).
+
+5. **Full-site crawl — `mcp__apify__apify--rag-web-browser`** or `mcp__apify__call-actor` with `apify/website-content-crawler`
+   - Use only when you need ALL pages from a documentation site / wiki / knowledge base, not for general search.
+
+6. **Library / framework / API docs — `mcp__context7__resolve-library-id` → `mcp__context7__query-docs`**
+   - Use whenever a research angle involves a specific library, framework, SDK, or CLI tool. Current docs beat training data.
+
+7. **Last-resort fallback — built-in `WebSearch`**
+   - Only if all MCP providers are down or rate-limited simultaneously.
+
+**Tool-name discipline:** Use the MCP tool names **exactly as written** (lowercase `mcp__exa__web_search_exa`, not `mcp__Exa__exa_search`). Never mix parameter styles; follow each tool's schema.
+
+---
+
+### Brave rate-limit discipline
+
+Brave Search (free plan) enforces **1 request per second** and 2000 requests per month. The MCP wrapper does NOT auto-retry on 429. Rules:
+
+- **Max 1 Brave call per parallel tool-batch.** All other parallel calls in the same message must be Exa, Tavily, Apify, Context7, WebFetch, or Task — never a second Brave call.
+- **Multiple Brave calls → serialize them.** Put each Brave call in its own message, separated by `Bash: sleep 1.2` (1.2s gives headroom over the 1s limit).
+- **On 429 RATE_LIMITED from Brave** → `Bash: sleep 2` then retry the same query once. If it 429s a second time, switch to `mcp__tavily__tavily_search` or `mcp__exa__web_search_exa` with the same query.
+- **Prefer non-Brave tools for bulk.** Only use Brave for news/recency angles where its index genuinely adds value. For 5–10 parallel search angles, 4–6 should be Exa, 1 Tavily, 0–1 Brave, rest optional.
+
+---
+
+### Handling PDF sources in results
+
+Search results often include PDF URLs (arXiv papers, government docs, research reports). WebFetch handles PDF poorly (it converts HTML→markdown and PDFs are not HTML). Routing for PDF URLs:
+
+- **Short PDF (≤20 pages)** — use `Read` tool with `pages: "1-20"` parameter. The built-in Read tool natively parses PDF. Quote relevant passages into `evidence.jsonl` with `locator: "page N"`.
+- **Large PDF (>20 pages)** — spawn a subagent: `Task(subagent_type="general-purpose", prompt="Use the 'pdf' skill to extract key findings from <url>, focusing on <angle>. Return structured JSON evidence per the standard format.")`. The `pdf` skill is installed locally and handles chunked page-by-page extraction.
+- **Quick summary only (no full parsing)** — `mcp__tavily__tavily_extract({urls: ["<pdf_url>"]})` or `mcp__exa__crawling_exa({url: "<pdf_url>"})`. Fast, but less thorough than Read.
+- **WebFetch on a PDF URL that returned empty/garbled content** — fall back to `Read` or `tavily_extract` immediately; do NOT retry WebFetch.
 
 **Step 2: Spawn parallel deep-dive agents**
 
@@ -110,35 +143,27 @@ This prevents synthesis fatigue when merging results from 3-5 agents.
 **Evidence persistence (v3.0):** After each retrieval batch, persist evidence immediately:
 ```bash
 # Register the source first (returns stable source_id)
-python scripts/citation_manager.py register-source --json '{"raw_url": "...", "title": "..."}' --dir [folder]
+py scripts/citation_manager.py register-source --json '{"raw_url": "...", "title": "..."}' --dir [folder]
 
 # Then persist each evidence span from that source
-python scripts/evidence_store.py add --json '{"source_id": "...", "quote": "exact text", "evidence_type": "direct_quote", "locator": "page 5"}' --dir [folder]
+py scripts/evidence_store.py add --json '{"source_id": "...", "quote": "exact text", "evidence_type": "direct_quote", "locator": "page 5"}' --dir [folder]
 ```
 Evidence must not live only in model context — it must be persisted to `evidence.jsonl` before synthesis begins. This ensures continuation agents and claim-support verification can access the full evidence trail.
 
-**Example parallel execution (using search-cli via Bash):**
+**Example parallel execution (native MCP tools, canonical shape):**
 ```
-[Single message with multiple Bash tool calls]
-- Bash: search "quantum computing 2026 state of the art" --json -c 10
-- Bash: search "quantum computing limitations challenges" --json -c 10
-- Bash: search "quantum computing commercial applications 2026" -m news --json -c 10
-- Bash: search "quantum computing vs classical comparison" --json -c 10
-- Bash: search "quantum error correction research" -m academic --json -c 10
-- Task(subagent_type="general-purpose", description="Analyze quantum computing papers", prompt="Deep dive into quantum computing academic papers from [CURRENT_YEAR], extract key findings and methodologies")
-- Task(subagent_type="general-purpose", description="Industry analysis", prompt="Analyze quantum computing industry reports and market data, identify commercial applications")
-- Task(subagent_type="general-purpose", description="Technical challenges", prompt="Extract technical limitations and challenges from quantum computing research")
+[Single message with multiple tool calls — Brave at most once, Exa as primary]
+- mcp__exa__web_search_exa(query="quantum computing 2026 state of the art", numResults=10)
+- mcp__exa__web_search_exa(query="quantum computing limitations challenges", numResults=10)
+- mcp__exa__web_search_exa(query="quantum error correction research", numResults=10, category="research_paper")
+- mcp__exa__web_search_exa(query="quantum computing vs classical comparison", numResults=10)
+- mcp__exa__web_search_exa(query="quantum computing commercial applications 2026", numResults=10, category="company")
+- mcp__brave-search__brave_news_search(query="quantum computing breakthroughs", freshness="pm", count=10)       # ≤1 Brave per batch
+- Task(subagent_type="general-purpose", description="Analyze quantum computing papers", prompt="Deep dive into quantum computing academic papers from [CURRENT_YEAR], extract key findings per structured JSON evidence format")
+- Task(subagent_type="general-purpose", description="Industry analysis", prompt="Analyze quantum computing industry reports and market data")
 ```
 
-**Example parallel execution (using Exa MCP - if available):**
-```
-[Single message with multiple tool calls]
-- mcp__Exa__exa_search(query="quantum computing state of the art", type="neural", num_results=10, start_published_date="[use current year from Step 0]")
-- mcp__Exa__exa_search(query="quantum computing limitations", type="keyword", num_results=10)
-- mcp__Exa__exa_search(query="quantum computing commercial", type="auto", num_results=10, start_published_date="[use current year from Step 0]")
-- mcp__Exa__exa_search(query="quantum error correction", type="neural", num_results=10, include_domains=["arxiv.org"])
-- Task(subagent_type="general-purpose", description="Academic analysis", prompt="Analyze quantum computing academic papers")
-```
+If Exa returns 429 for any of the above, retry that query once against `mcp__tavily__tavily_search({query: "..."})` in the next batch.
 
 **Step 3: Collect and organize results**
 
@@ -178,13 +203,16 @@ As results arrive:
 - Prioritize high-credibility sources (>80) for core claims
 
 **Techniques:**
-- Use search-cli for all searches (primary tool, multi-provider)
-- Fall back to WebSearch if search-cli fails or is rate-limited
-- Use WebFetch for deep dives into specific sources (secondary)
-- Use Exa search (via WebSearch with type="neural") for semantic exploration
-- Use Grep/Read for local documentation
-- Execute code for computational analysis (when needed)
-- Use Task tool to spawn parallel retrieval agents (3-5 agents)
+- `mcp__exa__web_search_exa` is the primary search tool; batch 5–8 in parallel.
+- `mcp__brave-search__brave_news_search` for recency (≤1 per batch; see rate-limit discipline).
+- `mcp__tavily__tavily_search` / `tavily_research` as fallback on Exa 429 / empty results.
+- `WebFetch` for deep dives into a single URL; fall back to `mcp__apify__apify--rag-web-browser` on 403/429.
+- `mcp__exa__crawling_exa` or `mcp__apify__call-actor` with `apify/website-content-crawler` for full-site crawl.
+- `mcp__context7__resolve-library-id` → `query-docs` for library/framework documentation.
+- `Read` (with `pages` parameter) or the `pdf` skill via Task subagent for PDF sources — see "Handling PDF sources in results" above.
+- `Grep`/`Read` for local documentation.
+- `Task` tool to spawn parallel retrieval agents (3–5 agents) with structured JSON evidence output.
+- `WebSearch` is last-resort fallback only.
 
 **Output:** Organized information repository with source tracking, credibility scores, and coverage map
 

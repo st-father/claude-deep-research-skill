@@ -25,7 +25,7 @@ Extract 3-4 key quantitative findings for dashboard display at top.
 Use Python script:
 ```bash
 cd ~/.claude/skills/deep-research
-python scripts/md_to_html.py [markdown_report_path]
+py scripts/md_to_html.py [markdown_report_path]
 ```
 
 **Script outputs two parts:**
@@ -72,7 +72,7 @@ NOTE: This step is optional for speed. Basic [N] citations are sufficient.
 ### Step 6: Verify HTML
 
 ```bash
-python scripts/verify_html.py --html [html_path] --md [md_path]
+py scripts/verify_html.py --html [html_path] --md [md_path]
 ```
 - Pass: Proceed to open
 - Fail: Fix errors and re-run
@@ -86,18 +86,8 @@ open [html_path]
 
 ## PDF Generation
 
-**Option A: WeasyPrint Direct (Preferred)**
+**DISABLED in this local install.**
 
-1. Create print-optimized HTML following `./reference/weasyprint_guidelines.md`
-2. Critical CSS:
-   - `page-break-inside: avoid` on tables, boxes
-   - `page-break-after: avoid` on headings
-   - `orphans: 3; widows: 3` on paragraphs
-   - Use `display: table` not Flexbox/Grid
-   - Font sizes in pt (10pt body, 8pt citations)
-3. Generate: `weasyprint [html_path] [pdf_path]`
-4. Open: `open [pdf_path]`
+PDF output via WeasyPrint requires GTK+ runtime on Windows, which we've chosen not to install. `./reference/weasyprint_guidelines.md` is kept for reference only and should NOT be followed as part of Phase 8.
 
-**Option B: generating-pdf Skill**
-
-Use Task tool with general-purpose agent, invoke generating-pdf skill.
+Do not generate a `.pdf` file in the output folder. The user can convert the HTML to PDF themselves via browser print (Ctrl+P → Save as PDF) if needed.

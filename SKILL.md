@@ -56,7 +56,7 @@ Mode Selection
 
 1. **Phase 1-7:** Load [methodology.md](./reference/methodology.md) for detailed phase instructions
 2. **Phase 8 (Report):** Load [report-assembly.md](./reference/report-assembly.md) for progressive generation
-3. **HTML/PDF output:** Load [html-generation.md](./reference/html-generation.md)
+3. **HTML output:** Load [html-generation.md](./reference/html-generation.md). PDF output is disabled in this local install — do not generate PDFs.
 4. **Quality checks:** Load [quality-gates.md](./reference/quality-gates.md)
 5. **Long reports (>18K words):** Load [continuation.md](./reference/continuation.md)
 
@@ -65,9 +65,9 @@ Mode Selection
 - HTML styling: [mckinsey_report_template.html](./templates/mckinsey_report_template.html)
 
 **Scripts:**
-- `python scripts/validate_report.py --report [path]`
-- `python scripts/verify_citations.py --report [path]`
-- `python scripts/md_to_html.py [markdown_path]`
+- `py scripts/validate_report.py --report [path]`
+- `py scripts/verify_citations.py --report [path]`
+- `py scripts/md_to_html.py [markdown_path]`
 
 ---
 
@@ -90,7 +90,6 @@ Mode Selection
 - `claims.jsonl` — atomic claim ledger with support status
 - `run_manifest.json` — query, mode, assumptions, provider config
 - HTML (McKinsey style, auto-opened)
-- PDF (professional print, auto-opened)
 
 **Quality standards:**
 - 10+ sources, 3+ per major claim (cluster-independent, not just count)
