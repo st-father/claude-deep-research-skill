@@ -80,11 +80,11 @@ This environment provides native MCP tools for search, extraction, crawling, and
    - Parameters: `query` (required), `numResults` (8–15 typical), optional `category` (one of `company`, `research_paper`, `news`, `linkedin_profile`, `github`, `tweet`, `pdf`, `personal_site`, `financial_report`).
    - Safe to invoke 5–8 in parallel in one message.
 
-2. **News / fresh content — `mcp__brave-search__brave_news_search`** (keep to ≤1 per parallel batch)
-   - Use only for the "recent developments" query-decomposition angle when semantic Exa isn't news-focused enough.
+2. **News / fresh content — `mcp__brave-search__brave_news_search`**
+   - Use for the "recent developments" query-decomposition angle when semantic Exa isn't news-focused enough.
    - Parameters: `query`, optional `freshness` (`pd` = past 24h, `pw` = past week, `pm` = past month, `py` = past year), optional `count` (1–20, **must be integer — string values raise InputValidationError**).
-   - **RATE LIMIT (free plan): 1 req/sec, 2000 req/month.** See "Brave rate-limit discipline" below.
-   - Lower-friction news alternative: `mcp__tavily__tavily_search` with `topic="news"` and `time_range="week"` or `"month"`.
+   - Safe to batch in parallel alongside Exa/Tavily.
+   - Alternative for news: `mcp__tavily__tavily_search` with `topic="news"` and `time_range="week"` or `"month"`.
 
 3. **Fallback on Exa 429 / empty results — `mcp__tavily__tavily_search` or `mcp__tavily__tavily_research`**
    - `tavily_search` for general; `tavily_research` for deep multi-step research on a single topic.
@@ -103,17 +103,6 @@ This environment provides native MCP tools for search, extraction, crawling, and
    - Only if all MCP providers are down or rate-limited simultaneously.
 
 **Tool-name discipline:** Use the MCP tool names **exactly as written** (lowercase `mcp__exa__web_search_exa`, not `mcp__Exa__exa_search`). Never mix parameter styles; follow each tool's schema.
-
----
-
-### Brave rate-limit discipline
-
-Brave Search (free plan) enforces **1 request per second** and 2000 requests per month. The MCP wrapper does NOT auto-retry on 429. Rules:
-
-- **Max 1 Brave call per parallel tool-batch.** All other parallel calls in the same message must be Exa, Tavily, Apify, Context7, WebFetch, or Task — never a second Brave call.
-- **Multiple Brave calls → serialize them.** Put each Brave call in its own message, separated by `Bash: sleep 1.2` (1.2s gives headroom over the 1s limit).
-- **On 429 RATE_LIMITED from Brave** → `Bash: sleep 2` then retry the same query once. If it 429s a second time, switch to `mcp__tavily__tavily_search` or `mcp__exa__web_search_exa` with the same query.
-- **Prefer non-Brave tools for bulk.** Only use Brave for news/recency angles where its index genuinely adds value. For 5–10 parallel search angles, 4–6 should be Exa, 1 Tavily, 0–1 Brave, rest optional.
 
 ---
 
@@ -204,7 +193,7 @@ As results arrive:
 
 **Techniques:**
 - `mcp__exa__web_search_exa` is the primary search tool; batch 5–8 in parallel.
-- `mcp__brave-search__brave_news_search` for recency (≤1 per batch; see rate-limit discipline).
+- `mcp__brave-search__brave_news_search` for recency; batch in parallel with other tools.
 - `mcp__tavily__tavily_search` / `tavily_research` as fallback on Exa 429 / empty results.
 - `WebFetch` for deep dives into a single URL; fall back to `mcp__apify__apify--rag-web-browser` on 403/429.
 - `mcp__exa__crawling_exa` or `mcp__apify__call-actor` with `apify/website-content-crawler` for full-site crawl.
