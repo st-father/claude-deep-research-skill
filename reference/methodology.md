@@ -80,25 +80,28 @@ Pick the most specific tool for each decomposition angle. Parallel use across di
 | Query signal | Tool(s) | Key detail |
 |---|---|---|
 | Semantic / research / technical (core 5–8 angles) | `mcp__exa__web_search_exa` | `numResults=8–15`; optional `category` (`research_paper`, `news`, `company`, `github`, `pdf`, `personal_site`, `linkedin_profile`, `tweet`, `financial_report`) |
+| Academic literature (arXiv, PubMed, bioRxiv, medRxiv) | `mcp__firecrawl__firecrawl_research_search_papers` → `..._read_paper` / `..._related_papers` / `..._inspect_paper` | **Free — zero credits.** `search_papers` returns canonical IDs and abstracts; `read_paper` pulls in-body passages answering a specific question; `related_papers` walks the citation graph (`similar` / `citers` / `references`). Several framings of the same question surface different papers. Verified 2026-08-30: 5/5 calls clean |
 | Recent news (24h–7d) | `mcp__brave-search__brave_news_search` | `freshness=pd/pw/pm/py`; `count` must be **integer** (strings → InputValidationError); for non-Latin queries set `country=X, search_lang=x` |
 | Reddit / HN / forums / developer sentiment | `mcp__brave-search__brave_web_search` | `result_filter: ["web","discussions"]` — finds 5× more forum threads than Exa |
-| Corporate / enterprise authority (IBM, Oracle, NVIDIA whitepapers) | `mcp__exa__web_search_exa` + `mcp__tavily__tavily_search` **in parallel** | Tavily is **not** a fallback — it's a parallel complement that surfaces corporate sources Exa misses |
-| Code / SDK examples | `mcp__exa__web_search_exa` + `mcp__exa__get_code_context_exa` **in parallel** | Complementary, not duplicative (Cat 4 benchmark) |
+| Corporate / enterprise authority (IBM, Oracle, NVIDIA whitepapers) | `mcp__exa__web_search_exa` + `mcp__tavily__tavily_search` **in parallel** | Tavily is **not** a fallback — run it in parallel for source diversity. Its dependable strengths are the filters (`country`, `time_range`, `include_domains`) and relevance scores. The stronger claim, that it beats Exa on corporate authority, is **contested**: a 2026-08-30 spot check found the opposite on one query. Treat the two as complements, not as a ranking |
+| Code / SDK examples | `mcp__exa__web_search_exa` + `mcp__exa__get_code_context_exa` **in parallel** | Complementary, not duplicative (Cat 4 benchmark). `get_code_context_exa` is **not** in Exa's default tool set — our server URL enables it explicitly via `?tools=` |
+| Issues, merged PRs, READMEs | `mcp__firecrawl__firecrawl_research_search_github` | Free. Primary-source counterpart to `get_code_context_exa`: returns the actual issue or PR discussion, not an article about it |
 | Structured synthesis + citations (output is a report, not a link list) | `mcp__tavily__tavily_research` | **Different tool** from `tavily_search` — a mini deep-research synthesizer. Burns credits — reserve for the final synthesis angle when you need a structured report with 10–14 citations |
 | Library / framework / API docs | `mcp__context7__resolve-library-id` → `mcp__context7__query-docs` | Current docs beat training data |
 | Single known URL (primary reader) | `WebFetch` | Best table formatting. Does NOT parse PDF — see "Handling PDF sources in results" |
-| Single URL with redirect / soft failure | `mcp__exa__crawling_exa` | Follows redirects automatically in one call — preferred over retrying WebFetch |
-| Single URL with heavy JS (after soft fail) | `mcp__apify__apify--rag-web-browser` | Last-resort single-page reader. Slow, returns navigation noise — reserve strictly for heavy-JS rendering failures |
-| Hard block (Twitter/X, auth-gated, aggressive anti-bot) | — | **Fallback chain is useless** (WebFetch → crawling_exa → Apify all fail on anti-bot pages). Pivot: search the topic/content via `web_search_exa` + `brave_web_search` instead of reading the URL |
+| Single URL with redirect / soft failure | `mcp__exa__web_fetch_exa` | Follows redirects automatically in one call — preferred over retrying WebFetch |
+| Single URL that came back as an empty page frame | `mcp__firecrawl__firecrawl_scrape` | **The only reader here that executes client-side JavaScript.** Measured 2026-08-30 on a CSR page: `WebFetch`, `web_fetch_exa` and `rag-web-browser` all returned the static shell, Firecrawl returned the rendered DOM. 1 credit/page. Use `formats: ["summary"]` unless the full text is needed. Do **not** add `waitFor` or `proxy: "stealth"` — measured, they change nothing |
+| Same page, still empty after Firecrawl | `mcp__apify__apify--rag-web-browser` | True last resort. Runs a browser but its readability extractor discards SPA content, and the result needs a second `get-dataset-items` call |
+| Hard block (Twitter/X, auth-gated, aggressive anti-bot) | — | **Fallback chain is useless** (WebFetch → web_fetch_exa → Firecrawl → Apify all fail on anti-bot pages). Pivot: search the topic/content via `web_search_exa` + `brave_web_search` instead of reading the URL |
 | Full-site crawl (index an entire docs site for RAG) | `mcp__apify__call-actor` with `apify/website-content-crawler` | **Different tool** from `rag-web-browser`. ~2.5 min for 30 pages; clean markdown; auto-discovers `llms.txt` |
 | Short PDF (≤20 pages) | Built-in `Read` with `pages: "1-20"` | Native PDF parsing |
 | Large PDF (>20 pages) | `Task(subagent_type="general-purpose")` + `pdf` skill | Chunked extraction |
-| Quick PDF summary (no full parsing) | `mcp__tavily__tavily_extract` or `mcp__exa__crawling_exa` | Fast but less thorough than `Read` |
+| Quick PDF summary (no full parsing) | `mcp__tavily__tavily_extract`, `mcp__exa__web_fetch_exa`, or `mcp__firecrawl__firecrawl_scrape` with `parsers: ["pdf"]` | Fast but less thorough than `Read`. Firecrawl bills **per PDF page** — always pass `pdfOptions.maxPages` |
 | Last-resort fallback | Built-in `WebSearch` | Only if all MCP providers are down simultaneously |
 
 **Anti-patterns explicitly removed (per benchmark 2026-04-24):**
 
-- ❌ **Tavily as fallback on Exa 429 / empty results** — dead trigger. Exa practically never returns zero results (semantic search always finds something adjacent, even for nonsense queries), and Tavily is not qualitatively better than Exa. Use Tavily **in parallel** for corporate-source coverage instead.
+- ❌ **Tavily as fallback on Exa 429 / empty results** — dead trigger. Exa practically never returns zero results (semantic search always finds something adjacent, even for nonsense queries), and Tavily is not qualitatively better than Exa. Use Tavily **in parallel** for source diversity and for its filters instead.
 - ❌ **`brave_summarizer` / `brave_web_search` with `summary=true`** — requires Pro AI plan, breaks `brave_web_search`. Do not use.
 - ❌ **Conflating `apify--rag-web-browser` with `apify/website-content-crawler`** — different Apify Actors with different purposes (single-page fallback vs full-site crawl).
 
@@ -112,15 +115,18 @@ Search results often include PDF URLs (arXiv papers, government docs, research r
 
 - **Short PDF (≤20 pages)** — use `Read` tool with `pages: "1-20"` parameter. The built-in Read tool natively parses PDF. Quote relevant passages into `evidence.jsonl` with `locator: "page N"`.
 - **Large PDF (>20 pages)** — spawn a subagent: `Task(subagent_type="general-purpose", prompt="Use the 'pdf' skill to extract key findings from <url>, focusing on <angle>. Return structured JSON evidence per the standard format.")`. The `pdf` skill is installed locally and handles chunked page-by-page extraction.
-- **Quick summary only (no full parsing)** — `mcp__tavily__tavily_extract({urls: ["<pdf_url>"]})` or `mcp__exa__crawling_exa({url: "<pdf_url>"})`. Fast, but less thorough than Read.
+- **Quick summary only (no full parsing)** — `mcp__tavily__tavily_extract({urls: ["<pdf_url>"]})` or `mcp__exa__web_fetch_exa({url: "<pdf_url>"})`. Fast, but less thorough than Read.
 - **WebFetch on a PDF URL that returned empty/garbled content** — fall back to `Read` or `tavily_extract` immediately; do NOT retry WebFetch.
 
 ### Hard-blocked URLs (Twitter/X, auth-gated, aggressive anti-bot)
 
-The soft-failure fallback chain `WebFetch` → `mcp__exa__crawling_exa` → `mcp__apify__apify--rag-web-browser` only helps when the page is reachable but the primary tool struggles with it (redirects, heavy JS). Against hard blocks the whole chain fails:
+> **Renamed 2026-08-30.** The tool formerly called `crawling_exa` is now `web_fetch_exa`, and it takes an array parameter `urls` rather than a single `url` — batch several pages into one call instead of looping. The old name still answers as an alias, but is not in the server's default tool set.
+
+The soft-failure fallback chain `WebFetch` → `mcp__exa__web_fetch_exa` → `mcp__firecrawl__firecrawl_scrape` → `mcp__apify__apify--rag-web-browser` only helps when the page is reachable but the primary tool struggles with it (redirects, client-side rendering). Against hard blocks the whole chain fails:
 
 - `WebFetch` returns `402 Payment Required` or similar,
-- `crawling_exa` returns `SOURCE_NOT_AVAILABLE`,
+- `web_fetch_exa` returns `SOURCE_NOT_AVAILABLE`,
+- `firecrawl_scrape` renders the anti-bot page rather than the content, and bills a credit for it,
 - `rag-web-browser` returns HTTP 200 but the body is just the anti-bot stub (e.g. `"Something went wrong, but don't fret"`).
 
 **Do not retry the chain on hard blocks.** Instead, pivot the angle from "read this URL" to "search for the content": use `mcp__exa__web_search_exa` and `mcp__brave-search__brave_web_search` (with `result_filter: ["web","discussions"]` if the content is forum-like) on the topic or quoted text, and cite the indexed copies that search engines surface. Record the hard-block failure in `evidence.jsonl` so triangulation can account for the gap.
@@ -214,10 +220,12 @@ As results arrive:
 
 See the Tool-routing decision-table in **Step 1** above for the full signal→tool mapping. Key rules to keep in mind while in Phase 3:
 
-- `mcp__tavily__tavily_search` is used **in parallel with** Exa for corporate-source coverage (IBM/Oracle/NVIDIA), **NOT** as a fallback when Exa returns 429/empty. The 429/empty trigger is dead — Exa practically never returns zero results.
+- `mcp__tavily__tavily_search` is used **in parallel with** Exa for source diversity and for its `country` / `time_range` / `include_domains` filters, **NOT** as a fallback when Exa returns 429/empty. The 429/empty trigger is dead — Exa practically never returns zero results.
 - `mcp__brave-search__brave_web_search` with `result_filter: ["web","discussions"]` is the right tool for forum/Reddit/HN angles — finds ~5× more forum threads than Exa.
 - `mcp__apify__apify--rag-web-browser` and `mcp__apify__call-actor` with `apify/website-content-crawler` are **different tools**: the first is a single-page reader (fallback for heavy-JS pages), the second is a full-site crawler (for indexing entire docs sites for RAG).
-- `mcp__exa__crawling_exa` belongs in the single-URL fallback chain (between `WebFetch` and `rag-web-browser`) because it follows redirects automatically.
+- `mcp__exa__web_fetch_exa` belongs in the single-URL fallback chain (between `WebFetch` and Firecrawl) because it follows redirects automatically and accepts an array of `urls`, so several pages batch into one call.
+- `mcp__firecrawl__firecrawl_scrape` sits between `web_fetch_exa` and `rag-web-browser`, and is worth reaching for **only** when a page came back as an empty frame: it is the one reader that runs client-side JavaScript. It costs credits from a shared monthly pool, and a failed 403/404 still bills — check `metadata.statusCode` and never retry a blocked URL.
+- `mcp__firecrawl__firecrawl_research_*` covers arXiv, PubMed, bioRxiv and medRxiv at zero credits, and should be the first move on any academic angle before general web search.
 - Hard-blocked sites (Twitter/X, auth-gated, aggressive anti-bot) have **no working fallback chain** — pivot to searching the topic via `web_search_exa` + `brave_web_search` instead of trying to read the URL.
 - `Task` tool spawns 3–5 parallel retrieval agents with structured JSON evidence output (see Step 2 above).
 - `Grep`/`Read` for local documentation.
